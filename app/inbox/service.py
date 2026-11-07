@@ -244,9 +244,11 @@ def normalize_image(raw):
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as picture:
-                if picture.format not in {"JPEG", "PNG", "WEBP"}:
+                # The JPEG decoder can identify multi-picture JPEGs as MPO.
+                # Pillow opens their primary photo first.
+                if picture.format not in {"JPEG", "MPO", "PNG", "WEBP"}:
                     raise InboxError("Можно отправлять только JPEG, PNG и WebP.")
-                if getattr(picture, "n_frames", 1) != 1:
+                if picture.format != "MPO" and getattr(picture, "n_frames", 1) != 1:
                     raise InboxError("Анимированные изображения не поддерживаются.")
                 if picture.width * picture.height > 20_000_000:
                     raise InboxError("Изображение слишком большое: максимум 20 мегапикселей.")

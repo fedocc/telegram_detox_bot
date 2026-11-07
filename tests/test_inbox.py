@@ -875,6 +875,33 @@ def test_animated_images_and_pixel_limit_rejected():
         normalize_image(large.getvalue())
 
 
+async def test_multipart_jpeg_with_auxiliary_image_sends_primary_photo(service):
+    row = activate(service)
+    raw = io.BytesIO()
+    Image.new("RGB", (36, 24), "red").save(
+        raw, format="MPO", save_all=True,
+        append_images=[Image.new("RGB", (8, 6), "blue")],
+    )
+    async with TestClient(TestServer(create_app(service)),
+                          headers={"Host": "127.0.0.1:8787"}) as client:
+        session = await (await client.get("/api/session")).json()
+        form = FormData()
+        form.add_field("request_id", str(uuid4()))
+        form.add_field("file", raw.getvalue(), filename="photo.jpeg", content_type="image/jpeg")
+        response = await client.post(
+            f"/api/conversations/{row.id}/upload", data=form,
+            headers={"Origin": "http://127.0.0.1:8787", "X-Inbox-CSRF": session["csrf"]},
+        )
+        assert response.status == 200, await response.text()
+
+    service.client.send_file.assert_awaited_once()
+    args, kwargs = service.client.send_file.await_args
+    assert kwargs["force_document"] is False
+    with Image.open(args[1]) as photo:
+        assert photo.format == "JPEG"
+        assert photo.size == (36, 24)
+
+
 async def test_invalid_payload_cannot_target_another_peer(service):
     row = activate(service)
     async with TestClient(TestServer(create_app(service)),
