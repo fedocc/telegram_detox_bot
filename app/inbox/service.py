@@ -8,7 +8,7 @@ import math
 import secrets
 import time
 import warnings
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -1225,21 +1225,49 @@ class InboxService(InteractionMixin):
         status = self.manual_open_status()
         if status["remaining"] == 0:
             return {"dialogs": [], "quota": status}
+        if not isinstance(query, str) or len(query) > 100:
+            raise InboxError("Некорректный поиск чатов.")
+        contacts = await self._telegram_contacts()
         payload = await self.library_dialogs(query)
-        ignored = {str(value) for value in self.store.ignored()}
-        dialogs = []
+        ignored = {str(value) for value in self.store.ignored()} | {"777000", str(self.self_id)}
+        candidates = {}
         for row in payload["dialogs"]:
             candidate = self.dialog_tokens.get(row["token"])
             if candidate is None:
                 continue
             peer_id = str(candidate["peer_id"])
-            if peer_id in ignored or peer_id == "777000" or not candidate["can_write"]:
+            if peer_id not in ignored and candidate["can_write"]:
+                candidates[peer_id] = candidate
+
+        needle = query.strip().casefold()
+        usernames = {}
+        for user in contacts:
+            peer_id = str(user.id)
+            if peer_id in ignored or not self._entity_can_write(user, "user"):
                 continue
+            usernames[peer_id] = getattr(user, "username", None)
+            title = display_name(user).strip()
+            if peer_id in candidates or needle and needle not in title.casefold():
+                continue
+            candidates[peer_id] = {
+                "peer_type": "user", "peer_id": peer_id,
+                "access_hash": getattr(user, "access_hash", None),
+                "display_title": title[:512], "is_bot": bool(getattr(user, "bot", False)),
+            }
+
+        title_counts = Counter(item["display_title"].casefold() for item in candidates.values())
+        expires = self.clock() + 300
+        dialogs = []
+        for peer_id, candidate in candidates.items():
             token = secrets.token_urlsafe(24)
-            self.dialog_tokens[token] = {**candidate, "purpose": "manual_open"}
+            self.dialog_tokens[token] = {**candidate, "purpose": "manual_open", "expires": expires}
+            title = candidate["display_title"]
+            username = usernames.get(peer_id)
+            if username and title_counts[title.casefold()] > 1:
+                title = f"{title} (@{username})"
             dialogs.append({
                 "token": token,
-                "title": candidate["display_title"],
+                "title": title,
                 "is_bot": candidate["is_bot"],
             })
         return {"dialogs": dialogs, "quota": status}

@@ -15,6 +15,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 from telethon.errors import ChatWriteForbiddenError
+from telethon.tl.functions.contacts import GetContactsRequest
 from telethon.tl.types import (
     DocumentAttributeCustomEmoji,
     InputStickerSetEmpty,
@@ -68,8 +69,11 @@ class FakeTelegram:
         self.downloads = 0
         self.custom_emoji_calls = []
         self.unresolved_custom_emoji = set()
+        self.saved_contacts = []
 
     async def __call__(self, request):
+        if isinstance(request, GetContactsRequest):
+            return SimpleNamespace(users=self.saved_contacts)
         self.custom_emoji_calls.append(list(request.document_id))
         return [SimpleNamespace(id=value, mime_type="video/webm", size=100,
             attributes=[DocumentAttributeCustomEmoji("🔥", InputStickerSetEmpty())])
@@ -2330,6 +2334,42 @@ async def test_manual_picker_excludes_unwritable_ignored_self_and_telegram(servi
     }
     assert payload["quota"] == service.manual_open_status()
     assert all(set(row) == {"token", "title", "is_bot"} for row in payload["dialogs"])
+
+
+async def test_manual_picker_search_includes_contacts_without_recent_dialogs(service):
+    from telethon.tl.types import InputPeerUser, User
+
+    service.test_ignored.add("46")
+    service.client.saved_contacts = [
+        User(42, first_name="Саша", last_name="Иванов", access_hash=4200),
+        User(43, first_name="Саша", username="example_a", access_hash=4300),
+        User(44, first_name="Саша", username="example_b", access_hash=4400),
+        User(45, first_name="Саша", last_name="Петрова", access_hash=4500),
+        User(46, first_name="Саша", last_name="Исключён", access_hash=4600),
+        User(47, first_name="Саша", deleted=True, access_hash=4700),
+        User(48, first_name="Другое имя", access_hash=4800),
+    ]
+
+    async def iter_dialogs(*, limit):
+        assert limit == 200
+        yield SimpleNamespace(id=42, name="Саша Иванов",
+                              entity=service.client.saved_contacts[0],
+                              input_entity=InputPeerUser(42, 4200))
+
+    service.client.iter_dialogs = iter_dialogs
+    before = service.manual_open_status()
+    payload = await service.manual_open_dialogs("саша")
+    assert [row["title"] for row in payload["dialogs"]] == [
+        "Саша Иванов", "Саша (@example_a)", "Саша (@example_b)", "Саша Петрова",
+    ]
+    assert payload["quota"] == service.manual_open_status() == before
+    assert service.store.active() == []
+    assert service.client.reads == []
+    by_token = service.dialog_tokens[payload["dialogs"][1]["token"]]
+    assert by_token["purpose"] == "manual_open"
+    assert by_token["display_title"] == "Саша"
+    assert by_token["access_hash"] == 4300
+    assert set(payload["dialogs"][1]) == {"token", "title", "is_bot"}
 
 
 async def test_queued_library_disable_wins_before_later_bot_send(service):
