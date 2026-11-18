@@ -241,18 +241,24 @@ class InteractionMixin:
             "is_bot": bool(getattr(user, "bot", False)),
         }
 
-    async def contacts(self):
+    async def _telegram_contacts(self):
         self._check_telegram_cooldown()
         try:
             result = await self.client(functions.contacts.GetContactsRequest(hash=0))
         except FloodWaitError as exc:
             raise self._flood_wait_error(exc) from None
+        except RPCError:
+            raise InboxError("Не удалось загрузить контакты Telegram.", 503) from None
+        return getattr(result, "users", None) or ()
+
+    async def contacts(self):
+        users = await self._telegram_contacts()
         tokens = getattr(self, "contact_tokens", OrderedDict())
         now = self.clock()
         tokens = OrderedDict((token, value) for token, value in tokens.items()
                              if value[1] > now)
         rows = []
-        for user in (getattr(result, "users", None) or ()):
+        for user in users:
             if str(user.id) in self.store.ignored() or getattr(user, "deleted", False):
                 continue
             token = secrets.token_urlsafe(24)
