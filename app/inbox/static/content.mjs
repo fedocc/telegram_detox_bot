@@ -5,7 +5,7 @@ export function messageSummary(message) {
   return content?.title || message.media?.name || 'Вложение';
 }
 
-function safeWebUrl(value) {
+export function safeWebUrl(value) {
   try {
     const url = new URL(value);
     return ['https:', 'http:'].includes(url.protocol) ? url.href : null;

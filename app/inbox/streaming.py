@@ -23,7 +23,7 @@ async def stream_media(request, service, scope, key, message_id):
     if not size:
         raise InboxError("Вложение недоступно.", 404)
     if size > MAX_MEDIA:
-        raise InboxError("Вложение превышает лимит 64 МБ.", 413)
+        raise InboxError("Вложение превышает лимит 256 МБ.", 413)
     try:
         span = request.http_range
         raw_range = request.headers.get("Range", "")

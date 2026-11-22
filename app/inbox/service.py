@@ -45,6 +45,7 @@ from telethon.tl.types import (
 
 from app.db.tables import InboxSend
 from app.inbox.avatars import AvatarCache
+from app.inbox.bot_buttons import inline_keyboard
 from app.inbox.content import content_preview, message_content
 from app.inbox.errors import InboxError
 from app.inbox.interactions import InteractionMixin
@@ -56,7 +57,7 @@ from app.services.mentions import has_exact_fedocc_mention
 from app.telegram.mapper import display_name
 
 MAX_IMAGE = 10 * 1024 * 1024
-MAX_MEDIA = 64 * 1024 * 1024
+MAX_MEDIA = 256 * 1024 * 1024
 MAX_CACHE = 256 * 1024 * 1024
 INLINE_MEDIA_TYPES = frozenset({
     "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm",
@@ -1694,7 +1695,17 @@ class InboxService(InteractionMixin):
             }
         file = getattr(message, "file", None)
         content = message_content(message)
-        if not raw_text and not file and not content:
+        keyboard = []
+        if isinstance(getattr(message, "reply_markup", None), tl_types.ReplyInlineMarkup):
+            source = self.store.library_source(row.id)
+            if source is None and getattr(row, "peer_id", None):
+                source = self.store.library_source_for_peer(row.peer_id)
+            enabled = bool(source and source.library_enabled and source.is_bot
+                           and source.allow_bot_write
+                           and str(source.peer_id) not in self.store.ignored()
+                           and str(getattr(message, "sender_id", "")) == str(source.peer_id))
+            keyboard = inline_keyboard(message, enabled=enabled)
+        if not raw_text and not file and not content and not keyboard:
             return None
         result = {
             "id": message.id, "text": raw_text, "own": bool(message.out),
@@ -1709,6 +1720,8 @@ class InboxService(InteractionMixin):
         }
         if content:
             result["content"] = content
+        if keyboard:
+            result["keyboard"] = keyboard
         reply_id = getattr(message, "reply_to_msg_id", None)
         if reply_id:
             header = getattr(message, "reply_to", None)
@@ -2185,7 +2198,7 @@ class InboxService(InteractionMixin):
                 raise InboxError("Вложение недоступно.", 404)
             size = message.file.size
             if not size or size > MAX_MEDIA:
-                raise InboxError("Вложение превышает лимит 64 МБ.", 413)
+                raise InboxError("Вложение превышает лимит 256 МБ.", 413)
             path = self.cache_dir / f"{row.id}_{message_id}.bin"
             if path.is_symlink():
                 raise InboxError("Вложение недоступно.", 404)
@@ -2194,11 +2207,11 @@ class InboxService(InteractionMixin):
                 temporary = path.with_suffix(".part")
                 def progress(current, total):
                     if current > min(MAX_MEDIA, size) or total > min(MAX_MEDIA, size):
-                        raise InboxError("Вложение превышает лимит 64 МБ.", 413)
+                        raise InboxError("Вложение превышает лимит 256 МБ.", 413)
                 try:
                     with temporary.open("xb") as output:
                         temporary.chmod(0o600)
-                        async with asyncio.timeout(90):
+                        async with asyncio.timeout(300):
                             await self.client.download_media(message, file=output,
                                                              progress_callback=progress)
                     temporary.replace(path)
@@ -2244,7 +2257,7 @@ class InboxService(InteractionMixin):
                 raise InboxError("Вложение недоступно.", 404)
             size = message.file.size
             if not size or size > MAX_MEDIA:
-                raise InboxError("Вложение превышает лимит 64 МБ.", 413)
+                raise InboxError("Вложение превышает лимит 256 МБ.", 413)
             path = self.cache_dir / f"{cache_scope}_{source_id}_{message_id}.bin"
             if path.is_symlink():
                 raise InboxError("Вложение недоступно.", 404)
@@ -2254,12 +2267,12 @@ class InboxService(InteractionMixin):
 
                 def progress(current, total):
                     if current > min(MAX_MEDIA, size) or total > min(MAX_MEDIA, size):
-                        raise InboxError("Вложение превышает лимит 64 МБ.", 413)
+                        raise InboxError("Вложение превышает лимит 256 МБ.", 413)
 
                 try:
                     with temporary.open("xb") as output:
                         temporary.chmod(0o600)
-                        async with asyncio.timeout(90):
+                        async with asyncio.timeout(300):
                             await self.client.download_media(
                                 message, file=output, progress_callback=progress,
                             )

@@ -153,7 +153,7 @@ pins and search results.
 Inbox context is held only in memory: up to 500 messages per conversation and 20 recently
 opened conversations. Library history is explicit and paged. Photos, supported video and
 audio render inline; other files download as attachments. A source/conversation must be
-allowlisted, exact messages are checked, individual downloads are capped at 64 MiB, cache
+allowlisted, exact messages are checked, individual downloads are capped at 256 MiB, cache
 size is capped at 256 MiB, partial files are removed, and generated cache files use mode
 600. Uploaded files are streamed into a private temporary directory with bounded size and
 concurrency and are removed after success or failure.
