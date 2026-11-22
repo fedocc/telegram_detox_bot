@@ -12,15 +12,110 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 from telethon import functions, types, utils
-from telethon.errors import FloodWaitError, RPCError
+from telethon.errors import BotResponseTimeoutError, FloodWaitError, RPCError
 
-from app.db.tables import MorningDigest
+from app.db.tables import InboxSend, MorningDigest
+from app.inbox.bot_buttons import button_id, web_url
 from app.inbox.content import poll_content, poll_option_id
 from app.inbox.errors import InboxError
 from app.telegram.mapper import display_name
 
 
 class InteractionMixin:
+    async def press_bot_button(self, scope, key, message_id, request_id, row, column, identity):
+        if (type(row) is not int or type(column) is not int or row < 0 or column < 0
+                or not isinstance(identity, str) or len(identity) != 64
+                or any(char not in "0123456789abcdef" for char in identity)):
+            raise InboxError("Выберите кнопку в сообщении.")
+        async with self.action_lock:
+            target = self.interaction_target(scope, key)
+            source = (target if scope == "library" else
+                      self.store.library_source_for_peer(target.peer_id))
+            if (source is None or not getattr(source, "is_bot", False) or not source.library_enabled
+                    or not source.allow_bot_write or str(source.peer_id) in self.store.ignored()):
+                raise InboxError("Для этого бота не разрешена отправка.", 403)
+            if not self.client.is_connected():
+                raise InboxError("Нет соединения с Telegram.", 503)
+            self._check_telegram_cooldown()
+            if not await self._verify_source_bot(source):
+                raise InboxError("Кнопка доступна только в чате выбранного бота.", 403)
+            action = hashlib.sha256(
+                f"bot-button:{scope}:{key}:{message_id}:{row}:{column}:{identity}".encode()
+            ).hexdigest()[:32]
+            previous = await self._claim_send(request_id, action, insert=False)
+            if previous:
+                return {"ok": True, "notice": "", "url": None}
+            _, message = await self.interaction_message(scope, key, message_id)
+            markup = getattr(message, "reply_markup", None)
+            if (not isinstance(markup, types.ReplyInlineMarkup)
+                    or row >= len(markup.rows) or column >= len(markup.rows[row].buttons)
+                    or str(getattr(message, "sender_id", "")) != str(source.peer_id)):
+                raise InboxError("Кнопки изменились. Обновите сообщение.", 409)
+            button = markup.rows[row].buttons[column]
+            if not secrets.compare_digest(button_id(button), identity):
+                raise InboxError("Кнопки изменились. Обновите сообщение.", 409)
+            if not isinstance(button, types.KeyboardButtonCallback) or button.requires_password:
+                raise InboxError("Эта кнопка требует открытия в Telegram.", 422)
+            await self._claim_send(request_id, action)
+
+            async def press(peer):
+                current = self.store.library_source(source.id)
+                self.interaction_target(scope, key)
+                if (current is None or not current.allow_bot_write
+                        or str(current.peer_id) in self.store.ignored()):
+                    raise InboxError("Для этого бота не разрешена отправка.", 403)
+                return await self.client(functions.messages.GetBotCallbackAnswerRequest(
+                    peer=peer, msg_id=message_id, data=button.data,
+                ))
+
+            try:
+                answer = await self._peer_call(target, press)
+            except BotResponseTimeoutError:
+                answer = None  # Bots may send a file without answering the callback query.
+            except (RPCError, InboxError) as exc:
+                with self.store.factory() as session:
+                    record = session.get(InboxSend, request_id)
+                    session.delete(record)
+                    session.commit()
+                if isinstance(exc, InboxError):
+                    raise
+                if isinstance(exc, FloodWaitError):
+                    raise self._flood_wait_error(exc) from None
+                raise InboxError(
+                    "Бот отклонил кнопку. Обновите сообщение и повторите.", 422,
+                ) from None
+            except (OSError, TimeoutError):
+                raise InboxError(
+                    "Ответ бота пока не получен. Обновите чат перед повторным нажатием.", 409,
+                ) from None
+            self._finish_send(request_id, message)
+            self.library_snapshots.clear()
+            self.pin_snapshots.clear()
+            fresh = await self._peer_call(
+                target, lambda peer: self.client.get_messages(peer, ids=message_id))
+            if fresh:
+                await self.cache_message_edit(target.peer_id, fresh)
+            self.interaction_target(scope, key)
+            return {"ok": True, "notice": (getattr(answer, "message", None) or "")[:1000],
+                    "url": web_url(getattr(answer, "url", None))}
+
+    async def cache_message_edit(self, peer_id, message):
+        if str(peer_id) in self.store.ignored():
+            return
+        for key, snapshot in list(self.snapshots.items()):
+            row = self.store.get(key)
+            if (row is not None and str(row.peer_id) == str(peer_id)
+                    and message.id in snapshot["messages"] and await self.belongs(message, row)):
+                snapshot["messages"][message.id] = message
+                snapshot["fetched"] = 0
+        for (source_id, _), snapshot in self.library_snapshots.items():
+            source = self.store.library_source(source_id)
+            if source is not None and str(source.peer_id) == str(peer_id):
+                if message.id in snapshot["messages"]:
+                    snapshot["messages"][message.id] = message
+                snapshot["fetched"] = 0
+        self.pin_snapshots.clear()
+
     async def complete_poll(self, target, message, *, fresh=False):
         media = getattr(message, "media", None)
         if not isinstance(media, types.MessageMediaPoll) or not media.results.min:

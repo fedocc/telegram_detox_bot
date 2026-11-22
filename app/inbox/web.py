@@ -78,7 +78,7 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
                                    and request.match_info.get("name") in {
                                        "app.js", "style.css", "playback.mjs", "notifications.mjs",
                                        "push.mjs", "ui.mjs", "actions.mjs", "avatars.mjs",
-                                       "content.mjs",
+                                       "content.mjs", "bot-buttons.mjs",
                                        "device-login.mjs", "device-management.mjs", "auth.css",
                                        "app-icon.svg", "app-icon-180.png", "app-icon-512.png"}))
                 if not public_path and device_session is None:
@@ -136,7 +136,7 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
         name = request.match_info["name"]
         if name not in {"app.js", "style.css", "playback.mjs", "notifications.mjs",
                         "push.mjs", "ui.mjs", "actions.mjs", "avatars.mjs",
-                        "content.mjs",
+                        "content.mjs", "bot-buttons.mjs",
                         "device-login.mjs", "device-management.mjs", "auth.css",
                         "app-icon.svg", "app-icon-180.png", "app-icon-512.png"}:
             raise web.HTTPNotFound()
@@ -630,6 +630,17 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
             request.match_info["scope"], request.match_info["key"],
             int(request.match_info["message_id"]), body["poll_id"], body["options"]))
 
+    async def bot_button(request):
+        body = await request.json()
+        if (not isinstance(body, dict)
+                or set(body) != {"request_id", "row", "column", "button_id"}
+                or not isinstance(body["request_id"], str)):
+            raise InboxError("Выберите кнопку в сообщении.")
+        return web.json_response(await service.press_bot_button(
+            request.match_info["scope"], request.match_info["key"],
+            int(request.match_info["message_id"]), str(UUID(body["request_id"])),
+            body["row"], body["column"], body["button_id"]))
+
     async def digest_preview(request):
         return web.json_response(await service.digest_preview(
             request.match_info["source"], int(request.match_info["message_id"])))
@@ -660,6 +671,9 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
         web.post(r"/api/{scope:conversations|library|quick-write}/"
                  r"{key:[A-Za-z0-9_-]{1,64}}/messages/"
                  r"{message_id:[1-9][0-9]*}/vote", poll_vote),
+        web.post(r"/api/{scope:conversations|library|quick-write}/"
+                 r"{key:[A-Za-z0-9_-]{1,64}}/messages/"
+                 r"{message_id:[1-9][0-9]*}/button", bot_button),
         web.get(r"/api/digest/{source:[A-Za-z0-9_-]{1,64}}/messages/"
                 r"{message_id:[1-9][0-9]*}", digest_preview),
         web.get(r"/api/digest/{source:[A-Za-z0-9_-]{1,64}}/media/"

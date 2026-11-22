@@ -376,6 +376,14 @@ main {
 .poll-solution { border-top:1px solid #ffffff18; padding-top:6px; font-size:12px }
 .content-webpage { border-left:2px solid var(--primary); padding-left:8px }
 .content-unsupported .content-title { color:var(--primary) }
+.bot-keyboard { clear:both; width:100%; min-width:0; padding-top:6px }
+.bot-button-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px }
+.bot-button { flex:1; min-width:0; min-height:36px; padding:7px 10px; border:1px solid #bcc8d62a; border-radius:6px; background:#bcc8d610; color:var(--primary); text-align:center; text-decoration:none; overflow-wrap:anywhere; white-space:normal; line-height:18px }
+.bot-button:hover { background:#bcc8d622 }
+.bot-keyboard-status { font-size:11px; color:var(--muted); overflow-wrap:anywhere }
+.bot-keyboard-status:not(:empty) { padding:6px 0 2px }
+.bot-keyboard-status a { display:block; padding-top:4px }
+@media (pointer:coarse) { .bot-button { min-height:44px } }
 .message-focus { animation:message-focus 1.8s ease-out }
 @keyframes message-focus { from { box-shadow:0 0 0 2px #dbc2a9; background:#4a402c } to { box-shadow:none } }
 .mention mark {

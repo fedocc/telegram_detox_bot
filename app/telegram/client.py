@@ -190,6 +190,14 @@ async def run_listener(
 
     ingestion_lock = asyncio.Lock()
 
+    @client.on(events.MessageEdited)
+    async def message_edited(event) -> None:
+        if inbox is not None:
+            try:
+                await inbox.cache_message_edit(event.chat_id, event.message)
+            except Exception as exc:
+                logger.warning("Inbox edit update failed (%s)", type(exc).__name__)
+
     @client.on(events.Raw(types=types.UpdateMessagePoll))
     async def poll_update(update) -> None:
         if inbox is not None:

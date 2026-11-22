@@ -1,8 +1,8 @@
 'use strict';
 
-import {createPlaybackController, playbackFailureMessage} from './playback.mjs?v=30';
-import {createNotificationToggle, notificationMode} from './notifications.mjs?v=30';
-import {createPushController} from './push.mjs?v=30';
+import {createPlaybackController, playbackFailureMessage} from './playback.mjs?v=31';
+import {createNotificationToggle, notificationMode} from './notifications.mjs?v=31';
+import {createPushController} from './push.mjs?v=31';
 import {
   advanceOlderCursor, appendOnlyMessages, deepLinkFor, incrementalGrouping, isMacNotifierClient,
   isTerminalConversationStatus, insertNewNodesInOrder, isWritable, mergeMessagePages,
@@ -14,12 +14,13 @@ import {
   manualOpenButtonVisible,
   localImageClipboardUri, maintainMessageViewport, reactionEmojiPresentation,
   createMessageViewport, bindReplyNavigation, reconcileKeyedRows, bindMobileViewport,
-} from './ui.mjs?v=30';
+} from './ui.mjs?v=31';
 
-import {BASIC_REACTIONS, selectedQuote, birthdayLabel} from './actions.mjs?v=30';
+import {BASIC_REACTIONS, selectedQuote, birthdayLabel} from './actions.mjs?v=31';
 
-import {createAvatars} from './avatars.mjs?v=30';
-import {messageSummary, renderContent} from './content.mjs?v=30';
+import {createAvatars} from './avatars.mjs?v=31';
+import {messageSummary, renderContent} from './content.mjs?v=31';
+import {renderBotButtonStatus, renderBotKeyboard} from './bot-buttons.mjs?v=31';
 
 const playback = createPlaybackController(document);
 const avatars = createAvatars(document);
@@ -60,6 +61,7 @@ let fileDrag = null;
 let appView = 'home', digestHistoryGeneration = 0;
 const drafts = new Map();
 const pollDrafts = new Map();
+const botButtonRequests = new Map();
 const conversationRows = new Map();
 const setText = (element, value) => {
   const text = String(value ?? '');
@@ -664,7 +666,7 @@ function attachment(media) {
     return wrap;
   }
   if (!media.available) {
-    wrap.append(node('div', 'media-note', `${media.name} · ${sizeLabel(media.size)} · превышает лимит загрузки 64 МБ`));
+    wrap.append(node('div', 'media-note', `${media.name} · ${sizeLabel(media.size)} · превышает лимит загрузки 256 МБ`));
     return wrap;
   }
   if (media.kind === 'photo') {
@@ -729,6 +731,36 @@ function pollVoting(message) {
   };
 }
 
+function botButtonAction(message) {
+  const mode = selectedMode, key = selected, selection = choosing;
+  const scope = scopePath(mode, key);
+  const current = () => selected === key && selectedMode === mode && choosing === selection;
+  return async button => {
+    if (!scope || !current()) throw new Error('Откройте этот чат заново.');
+    const action = `${scope}/${message.id}/${button.row}/${button.column}/${button.id}`;
+    if (!botButtonRequests.has(action)) botButtonRequests.set(action, crypto.randomUUID());
+    while (botButtonRequests.size > 128) botButtonRequests.delete(botButtonRequests.keys().next().value);
+    let result;
+    try {
+      result = await api(`${scope}/messages/${message.id}/button`, {
+        request_id: botButtonRequests.get(action), row: button.row,
+        column: button.column, button_id: button.id,
+      });
+    } catch (error) {
+      if (error.status && error.status !== 409) botButtonRequests.delete(action);
+      throw error;
+    }
+    botButtonRequests.delete(action);
+    if (current()) {
+      if (mode === 'library') await loadLibrary(key, null, true);
+      else await loadMessages(key);
+      const status = messageNodes.get(String(message.id))?.node.querySelector('.bot-keyboard-status');
+      if (status && current()) renderBotButtonStatus(status, result);
+    }
+    return result;
+  };
+}
+
 function messageNode(message) {
   if (message.system) {
     const system = node('div', 'system-message', message.system);
@@ -784,6 +816,9 @@ function messageNode(message) {
     const meta = node('div', 'message-meta');
     meta.append(reactions, details); bubble.append(meta);
   } else bubble.append(details);
+  if (message.keyboard?.length) {
+    bubble.append(renderBotKeyboard(message.keyboard, document, botButtonAction(message)));
+  }
   return bubble;
 }
 

@@ -20,6 +20,7 @@ BANNED_WRITES = {
     "SendReactionRequest",
     "SendMessageRequest",
     "SendMediaRequest",
+    "GetBotCallbackAnswerRequest",
     "react",
     "join_channel",
     "leave_channel",
@@ -56,7 +57,9 @@ def scan_telegram_safety_source(source: str, path: str = "snippet.py") -> list[t
                 for method in cls.body:
                     if not isinstance(method, ast.AsyncFunctionDef):
                         continue
-                    permitted = ({"SendReactionRequest"} if method.name == "set_reaction" else
+                    permitted = ({"GetBotCallbackAnswerRequest"}
+                                 if method.name == "press_bot_button" else
+                                 {"SendReactionRequest"} if method.name == "set_reaction" else
                                  {"SendMessageRequest", "SendMediaRequest"}
                                  if method.name == "send_quote" else set())
                     allowed.update(id(n) for n in ast.walk(method)
