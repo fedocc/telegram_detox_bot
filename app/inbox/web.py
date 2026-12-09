@@ -162,6 +162,9 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
         return web.json_response({"ok": connected, "telegram_connected": connected},
                                  status=200 if connected else 503)
 
+    async def account_presence(request):
+        return web.json_response(await service.account_presence())
+
     async def notifications(request):
         raw = request.query.get("after")
         if raw is not None and (not raw.isascii() or not raw.isdecimal() or len(raw) > 19):
@@ -683,6 +686,7 @@ def create_app(service, *, port=PORT, allowed_origins=None, library_management_e
         web.get("/", index), web.get("/static/{name}", asset),
         web.get("/manifest.webmanifest", manifest), web.get("/sw.js", service_worker),
         web.get("/api/session", session), web.get("/api/health", health),
+        web.get("/api/account/presence", account_presence, allow_head=False),
         web.get("/api/notifications", notifications),
         web.get("/api/push/config", push_config),
         web.post("/api/push/subscriptions", push_subscribe),

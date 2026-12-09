@@ -1,19 +1,19 @@
 'use strict';
 
-const CACHE = 'telegram-detox-shell-v31';
+const CACHE = 'telegram-detox-shell-v32';
 const SHELL = new Set([
   '/',
   '/manifest.webmanifest',
-  '/static/style.css?v=31',
-  '/static/app.js?v=31',
-  '/static/ui.mjs?v=31',
-  '/static/actions.mjs?v=31',
-  '/static/avatars.mjs?v=31',
-  '/static/content.mjs?v=31',
-  '/static/bot-buttons.mjs?v=31',
-  '/static/playback.mjs?v=31',
-  '/static/notifications.mjs?v=31',
-  '/static/push.mjs?v=31',
+  '/static/style.css?v=32',
+  '/static/app.js?v=32',
+  '/static/ui.mjs?v=32',
+  '/static/actions.mjs?v=32',
+  '/static/avatars.mjs?v=32',
+  '/static/content.mjs?v=32',
+  '/static/bot-buttons.mjs?v=32',
+  '/static/playback.mjs?v=32',
+  '/static/notifications.mjs?v=32',
+  '/static/push.mjs?v=32',
   '/static/app-icon-180.png',
   '/static/app-icon-512.png',
 ]);

@@ -11,8 +11,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="180x180" href="/static/app-icon-180.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/app-icon-180.png">
-  <link rel="stylesheet" href="/static/style.css?v=31">
-  <script type="module" src="/static/app.js?v=31"></script>
+  <link rel="stylesheet" href="/static/style.css?v=32">
+  <script type="module" src="/static/app.js?v=32"></script>
 </head>
 <body>
   <div class="shell">
@@ -34,6 +34,10 @@
         <nav id="library-list" aria-label="Библиотека" hidden></nav>
       </section>
       <a id="devices-link" class="settings-link" href="/devices" hidden>Доверенные устройства</a>
+      <div id="account-presence" title="Статус в Telegram">
+        <span id="presence-label">Загрузка статуса…</span><time id="presence-time" hidden></time>
+        <small id="presence-audience" hidden>Точный статус видят контакты</small>
+      </div>
       <div class="sidebar-tools">
         <nav id="mobile-dock" aria-label="Основная навигация">
           <button id="mobile-library" type="button" aria-expanded="false"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5h5v13H4zM9 5.5h5v13H9zM15.5 5l4.5 12.8-4.2 1.5-4.5-12.8z"/></svg></span> Библиотека</button>
@@ -68,7 +72,12 @@
       </div>
     </aside>
     <main>
-      <section id="empty" class="empty"><h1 id="empty-title">Нет активных упоминаний</h1><p id="empty-description">Личные сообщения, @fedocc и ответы появятся здесь.</p><div id="open-error" class="error" role="status" hidden></div></section>
+      <section id="empty" class="empty">
+        <h1 id="empty-title">Нет активных упоминаний</h1>
+        <p id="empty-description">Личные сообщения, @fedocc и ответы появятся здесь.</p>
+        <a id="desktop-devices-link" href="/devices" hidden>Доверенные устройства</a>
+        <div id="open-error" class="error" role="status" hidden></div>
+      </section>
       <section id="digest-history" class="digest-history" aria-labelledby="digest-history-title" hidden>
         <header><button id="digest-home" class="chat-back" type="button" aria-label="На главный экран">‹</button><h1 id="digest-history-title">Сводки</h1></header>
         <div class="digest-history-content">

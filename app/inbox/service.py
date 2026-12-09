@@ -28,7 +28,9 @@ from telethon.errors import (
     UserIdInvalidError,
 )
 from telethon.tl import types as tl_types
+from telethon.tl.functions.account import GetPrivacyRequest
 from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest
+from telethon.tl.functions.users import GetUsersRequest
 from telethon.tl.types import (
     Channel,
     Chat,
@@ -69,6 +71,12 @@ PIN_CACHE_SECONDS = 60
 LIBRARY_WRITE_CACHE_SECONDS = 60
 MEDIA_ALLOW_SECONDS = 120
 PEER_RETRY_SECONDS = 60
+PRESENCE_CACHE_SECONDS = 20
+PRESENCE_AUDIENCES = {
+    tl_types.PrivacyValueAllowAll: "everyone",
+    tl_types.PrivacyValueAllowContacts: "contacts",
+    tl_types.PrivacyValueDisallowAll: "private",
+}
 PEER_ERRORS = (
     PeerIdInvalidError,
     ChannelInvalidError,
@@ -355,6 +363,9 @@ class InboxService(InteractionMixin):
         self.avatars = AvatarCache(client, self.cache_dir.parent / "avatar_cache", clock)
         self.snapshots = OrderedDict()
         self.history_lock = asyncio.Lock()
+        self.presence_lock = asyncio.Lock()
+        self.presence_cache = None
+        self.presence_cached_until = 0.0
         self.action_lock = asyncio.Lock()
         self.media_lock = asyncio.Lock()
         self.stream_slots = asyncio.Semaphore(2)
@@ -707,6 +718,58 @@ class InboxService(InteractionMixin):
     def _check_telegram_cooldown(self):
         if self.clock() < self.telegram_blocked_until:
             raise self._flood_wait_error()
+
+    async def account_presence(self):
+        async with self.presence_lock:
+            if not self.client.is_connected():
+                return {"status": "unavailable"}
+            self._check_telegram_cooldown()
+            if self.clock() < self.presence_cached_until:
+                return self.presence_cache
+
+            try:
+                async with asyncio.timeout(8):
+                    privacy = await self.client(
+                        GetPrivacyRequest(tl_types.InputPrivacyKeyStatusTimestamp()),
+                        flood_sleep_threshold=0,
+                    )
+                    # The baseline audience excludes per-user and group exceptions.
+                    audience = next((
+                        PRESENCE_AUDIENCES[type(rule)]
+                        for rule in privacy.rules if type(rule) in PRESENCE_AUDIENCES
+                    ), "private")
+                    if audience == "private":
+                        presence = {"status": "hidden"}
+                    else:
+                        users = await self.client(
+                            GetUsersRequest([tl_types.InputUserSelf()]), flood_sleep_threshold=0,
+                        )
+                        status = getattr(users[0], "status", None) if users else None
+                        presence = {"status": "unavailable", "audience": audience}
+                        if (isinstance(status, tl_types.UserStatusOffline)
+                                and 0 < status.was_online.timestamp() <= self.clock()):
+                            presence.update(
+                                status="offline", last_seen=status.was_online.isoformat()
+                            )
+                        elif (isinstance(status, tl_types.UserStatusOnline)
+                                and status.expires.timestamp() > self.clock()):
+                            presence.update(status="online", expires=status.expires.timestamp())
+                        elif isinstance(status, tl_types.UserStatusRecently):
+                            presence.update(status="recently")
+                        elif isinstance(status, tl_types.UserStatusLastWeek):
+                            presence.update(status="last_week")
+                        elif isinstance(status, tl_types.UserStatusLastMonth):
+                            presence.update(status="last_month")
+            except FloodWaitError as exc:
+                raise self._flood_wait_error(exc) from None
+            except (TimeoutError, RPCError, OSError):
+                presence = {"status": "unavailable"}
+
+            self.presence_cache = presence
+            self.presence_cached_until = min(
+                self.clock() + PRESENCE_CACHE_SECONDS, presence.get("expires", math.inf)
+            )
+            return presence
 
     async def _refresh_peer(self, peer_type, peer_id):
         failure_key = (peer_type, str(peer_id))

@@ -10,6 +10,9 @@ from uuid import uuid4
 import pytest
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
+from telethon.tl import types as tl_types
+from telethon.tl.functions.account import GetPrivacyRequest
+from telethon.tl.functions.users import GetUsersRequest
 
 from app.db.session import init_db
 from app.db.tables import MorningDigest
@@ -76,6 +79,56 @@ async def csrf_headers(client):
         "Origin": ORIGIN,
         "X-Inbox-CSRF": (await response.json())["csrf"],
     }
+
+
+@pytest.mark.parametrize(("rules", "status", "expected"), [
+    (
+        [tl_types.PrivacyValueAllowAll()],
+        tl_types.UserStatusOffline(datetime(2026, 9, 20, 10, tzinfo=UTC)),
+        {"status": "offline", "audience": "everyone", "last_seen": "2026-09-20T10:00:00+00:00"},
+    ),
+    (
+        [tl_types.PrivacyValueDisallowUsers([42]), tl_types.PrivacyValueAllowContacts(),
+         tl_types.PrivacyValueDisallowAll()],
+        tl_types.UserStatusRecently(),
+        {"status": "recently", "audience": "contacts"},
+    ),
+    (
+        [tl_types.PrivacyValueAllowUsers([42]), tl_types.PrivacyValueDisallowAll()],
+        None,
+        {"status": "hidden"},
+    ),
+    (
+        [tl_types.PrivacyValueAllowAll()],
+        None,
+        {"status": "unavailable", "audience": "everyone"},
+    ),
+])
+async def test_account_presence_reads_and_caches_telegram_visibility(
+    route_service, rules, status, expected,
+):
+    telegram = AsyncMock(side_effect=[
+        SimpleNamespace(rules=rules), [SimpleNamespace(status=status)],
+    ])
+    telegram.is_connected = lambda: True
+    route_service.client = telegram
+    async with TestClient(
+        TestServer(create_app(route_service)), headers={"Host": "127.0.0.1:8787"},
+    ) as client:
+        for _ in range(2):
+            response = await client.get("/api/account/presence")
+            assert response.headers["Cache-Control"] == "no-store"
+            assert await response.json() == expected
+
+    requests = [call.args[0] for call in telegram.await_args_list]
+    assert isinstance(requests[0], GetPrivacyRequest)
+    assert isinstance(requests[0].key, tl_types.InputPrivacyKeyStatusTimestamp)
+    if expected["status"] == "hidden":
+        assert len(requests) == 1
+    else:
+        assert len(requests) == 2
+        assert isinstance(requests[1], GetUsersRequest)
+        assert isinstance(requests[1].id[0], tl_types.InputUserSelf)
 
 
 async def test_badge_and_digest_history_are_read_only_server_state(route_service):
