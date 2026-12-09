@@ -1,8 +1,8 @@
 'use strict';
 
-import {createPlaybackController, playbackFailureMessage} from './playback.mjs?v=31';
-import {createNotificationToggle, notificationMode} from './notifications.mjs?v=31';
-import {createPushController} from './push.mjs?v=31';
+import {createPlaybackController, playbackFailureMessage} from './playback.mjs?v=32';
+import {createNotificationToggle, notificationMode} from './notifications.mjs?v=32';
+import {createPushController} from './push.mjs?v=32';
 import {
   advanceOlderCursor, appendOnlyMessages, deepLinkFor, incrementalGrouping, isMacNotifierClient,
   isTerminalConversationStatus, insertNewNodesInOrder, isWritable, mergeMessagePages,
@@ -14,13 +14,13 @@ import {
   manualOpenButtonVisible,
   localImageClipboardUri, maintainMessageViewport, reactionEmojiPresentation,
   createMessageViewport, bindReplyNavigation, reconcileKeyedRows, bindMobileViewport,
-} from './ui.mjs?v=31';
+} from './ui.mjs?v=32';
 
-import {BASIC_REACTIONS, selectedQuote, birthdayLabel} from './actions.mjs?v=31';
+import {BASIC_REACTIONS, selectedQuote, birthdayLabel} from './actions.mjs?v=32';
 
-import {createAvatars} from './avatars.mjs?v=31';
-import {messageSummary, renderContent} from './content.mjs?v=31';
-import {renderBotButtonStatus, renderBotKeyboard} from './bot-buttons.mjs?v=31';
+import {createAvatars} from './avatars.mjs?v=32';
+import {messageSummary, renderContent} from './content.mjs?v=32';
+import {renderBotButtonStatus, renderBotKeyboard} from './bot-buttons.mjs?v=32';
 
 const playback = createPlaybackController(document);
 const avatars = createAvatars(document);
@@ -49,6 +49,11 @@ let messageNodes = new Map(), nextBefore = null, olderLoading = false;
 let olderCursorInitialized = false;
 let selectedLoadPaused = false, uploadMax = 100 * 1024 * 1024, libraryPollAt = 0;
 let manualQuotaPollAt = 0;
+let presencePollAt = 0, presenceLoading = false;
+const desktopPresence = matchMedia('(min-width: 769px) and (hover: hover) and (pointer: fine)');
+const presenceDateFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
 let libraryLoaded = false, routePending = true, routeWaitStarted = Date.now(), pinsGeneration = 0;
 let searchGeneration = 0, searchTimer = null;
 let searchState = {query: '', results: [], next: null, loading: false};
@@ -1401,6 +1406,44 @@ async function applyLocation() {
   }
 }
 
+async function refreshAccountPresence() {
+  if (!desktopPresence.matches || document.visibilityState !== 'visible'
+      || presenceLoading || Date.now() < presencePollAt) return;
+  presenceLoading = true;
+  let presence;
+  try {
+    presence = await api('/api/account/presence');
+  } catch (_) {
+    presence = {status: 'unavailable'};
+  } finally {
+    presenceLoading = false;
+    presencePollAt = Date.now() + 20000;
+  }
+
+  const labels = {
+    online: 'В сети', offline: 'Был в сети', hidden: 'Точное время скрыто',
+    recently: 'Был недавно', last_week: 'Был на этой неделе',
+    last_month: 'Был в этом месяце', unavailable: 'Статус недоступен',
+  };
+  const time = $('presence-time');
+  const date = presence.status === 'offline' ? new Date(presence.last_seen) : null;
+  const validDate = date && Number.isFinite(date.getTime());
+  const label = labels[presence.status] || labels.unavailable;
+  $('presence-label').textContent = label;
+  $('presence-audience').hidden = presence.audience !== 'contacts' || presence.status === 'unavailable';
+  $('account-presence').title = presence.audience
+    ? 'Статус в Telegram · без учёта исключений приватности'
+    : 'Статус в Telegram';
+  time.hidden = !validDate;
+  if (validDate) {
+    time.dateTime = date.toISOString();
+    time.textContent = presenceDateFormat.format(date);
+  } else {
+    time.removeAttribute('datetime');
+    time.textContent = '';
+  }
+}
+
 async function poll() {
   if (polling) return;
   polling = true;
@@ -1410,10 +1453,12 @@ async function poll() {
       csrf = session.csrf; uploadMax = session.upload_max_mb * 1024 * 1024;
       libraryManagementEnabled = session.library_management_enabled === true;
       $('devices-link').hidden = !session.device_management;
+      $('desktop-devices-link').hidden = !session.device_management;
       $('auth-logout').hidden = !session.public_auth;
       $('library-manage').hidden = !libraryManagementEnabled;
       $('empty-description').textContent = `Личные сообщения, @fedocc и ответы ожидают без таймера; после открытия доступны ${session.active_minutes} мин.`;
     }
+    void refreshAccountPresence();
     if (!libraryLoaded) await loadLibrarySources();
     if (Date.now() >= manualQuotaPollAt) {
       manualQuotaPollAt = Date.now() + 30000;

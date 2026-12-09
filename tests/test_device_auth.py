@@ -226,6 +226,7 @@ async def test_public_listener_protects_every_data_route_and_administration(auth
         assert response.status == 200 and "Только ваши устройства" in await response.text()
         paths = [
             "/api/session",
+            "/api/account/presence",
             "/api/conversations",
             "/api/library",
             "/api/contacts",

@@ -1,4 +1,4 @@
-import {safeWebUrl} from './content.mjs?v=31';
+import {safeWebUrl} from './content.mjs?v=32';
 
 export function renderBotButtonStatus(status, result, document = globalThis.document) {
   status.textContent = result.notice || '';
